@@ -68,23 +68,13 @@ on property:sys.usb.config=none
 on property:sys.usb.config=adb
     start adbd
 
-on property:sys.usb.ffs.ready=1 && property:sys.usb.config=adb
-    # Svarog gadget fix: explicit rebind order — unbind before rebuilding
-    # the configuration, then bind below. Makes the trigger idempotent.
-    write /config/usb_gadget/g1/UDC "none"
-    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
-    rm /config/usb_gadget/g1/configs/b.1/f1
-    rm /config/usb_gadget/g1/configs/b.1/f2
-    rm /config/usb_gadget/g1/configs/b.1/f3
-    rm /config/usb_gadget/g1/configs/b.1/f4
-    rm /config/usb_gadget/g1/configs/b.1/f5
-    write /sys/devices/platform/mt_usb/saving 0
-    write /config/usb_gadget/g1/idVendor 0x18d1
-    write /config/usb_gadget/g1/idProduct 0x4ee7
-    write /config/usb_gadget/g1/os_desc/use 1
-    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
-    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
-    setprop sys.usb.state ${sys.usb.config}
+# Svarog 2026-12-05: REMOVED our "idempotent rebind" trigger
+# (on property:sys.usb.ffs.ready=1 && sys.usb.config=adb → UDC none → rebuild → bind).
+# The recovery's own init.rc already binds the gadget on the same guard;
+# a second binder tears f1 out of the already-bound gadget and rewrites UDC —
+# exactly the failure krispgece warns about in their usb.rc: "a second binder
+# here removed f1 from the already bound gadget and wrote UDC again, and adb
+# never enumerated." One bind, one place: init.rc.
 
 on property:sys.usb.config=mtp
     setprop sys.usb.ffs.mtp.ready 1

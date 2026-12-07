@@ -1,15 +1,32 @@
 import /microtrust_begonia.rc
 
-on early-init
-    start adbd
-
 on init
     # Create a more standard /dev/block layout for our scripts
     symlink /dev/block/platform/bootdevice /dev/block/bootdevice
     export LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw
+    # TWRP-12.1 canon (begonia-recovery): merge dynamic-partition entries into
+    # recovery.fstab before vold/crypto init reads it (fixes FBE metadata decrypt).
+    exec u:r:recovery:s0 -- /system/bin/merge-fstab.sh
 
 on property:ro.crypto.state=encrypted && property:ro.crypto.type=file
     install_keyring
+
+# Svarog 2026-12-05, v11: smb1351 charger-driver leaves the USB data lines on
+# its charger-detection switch after a warm reboot into recovery — the host
+# never enumerates the device until a replug. begonia-usb-kick.sh cycles the
+# mtu3 controller in/out of device mode (software replug) and then watches.
+# START ONCE, standalone: the previous per-sys.usb.state-trigger oneshot
+# scheme had init killing the running instance's process group on early
+# state changes (adb→mtp,adb→…), so the 15 s boot kick never completed
+# (v8-v10 logs: 4+ starts, zero completed kicks). One process, whole boot.
+service begonia-usb-kick /system/bin/begonia-usb-kick.sh
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+
+on early-fs
+    start begonia-usb-kick
 
 on post-fs
 
@@ -55,9 +72,24 @@ on property:twrp.decrypt.done=true
     stop servicemanager
     stop hwservicemanager
 
+on early-init
+    start adbd
+
 on early-fs
     write /proc/bootprof "INIT:early-fs"
     start vold
+
+# SVLOG: persistent diagnostics (SD -> /metadata -> /cache), rolling snapshots.
+# early-init trigger: 'on boot' never fires in TWRP recovery-init (verified:
+# init.svc.svlog stayed empty and no snapshots were written).
+service svlog /system/bin/svlog.sh
+    user root
+    group root shell
+    seclabel u:r:recovery:s0
+    oneshot
+
+on early-init
+    start svlog
 
 # Svarog gadget fix: duplicate kick for the adb composition. If the
 # hwservicemanager.ready trigger in init.recovery.usb.rc was played before
@@ -66,11 +98,12 @@ on early-fs
 on property:hwservicemanager.ready=true
     setprop sys.usb.config adb
 
-service svarog-gadget /system/bin/svarog-gadget.sh
-    user root
-    group root shell
-    oneshot
-    seclabel u:r:recovery:s0
-
-on boot
-    start svarog-gadget
+# Svarog 2026-12-05 (v14): removed the old svarog-gadget.sh watchdog. It
+# re-raised the composition every ~3 s while musb was "not attached" (UDC
+# none→rebind + ctl.restart adbd), which (a) tore down adbd the moment it
+# came up — the svc_adbd=restarting crash-loop in v12/v13 state.log — and
+# (b) did not cure the smb1351 trap anyway (a UDC rebind without a cmode
+# cycle leaves the charger-detect switch stuck). The single USB-keeper is
+# now begonia-usb-kick.sh (boot kick + watch + state sampler); sys.usb.controller
+# is set once in init.recovery.usb.rc, so this script has no remaining role.
+# Kept in the tree (unwired) for reference: system/bin/svarog-gadget.sh
