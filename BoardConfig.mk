@@ -131,6 +131,18 @@ TW_PREPARE_DATA_MEDIA_EARLY := true
 TWRP_INCLUDE_LOGCAT := true
 TARGET_USES_LOGD := true
 
+# Svarog 2026-12-05 (v13): exclude MTP entirely. TWRP's MTP thread drives the
+# legacy /sys/class/android_usb interface, which does not exist under
+# configfs; it fails with "Failed to start usb driver!" and TWRP's
+# enable/disable retry loop then oscillates sys.usb.config adb<->none every
+# few seconds, restarting adbd and re-binding the gadget so the host never
+# sees a stable device (v12 state.log: svc_adbd=restarting for minutes,
+# then the owner's sideload cycle happened to settle it). krispgece's
+# begonia tree ships the same decision: "MTP is disabled (the recovery
+# kernel has no configfs MTP function)". adb/sideload remain fully
+# functional; file transfer goes over adb pull/push.
+TW_EXCLUDE_MTP := true
+
 # PBRP specific build flags
 PB_DISABLE_DEFAULT_DM_VERITY := true
 PB_DISABLE_DEFAULT_TREBLE_COMP := true
